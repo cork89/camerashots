@@ -4,3 +4,6 @@ node_modules/
 .wrangler/
 .dev.vars*
 *.res
+build/
+*.app/
+.DS_Store

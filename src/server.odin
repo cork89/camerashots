@@ -8,7 +8,6 @@ import "core:strings"
 import "core:sync"
 import "core:thread"
 import "core:time"
-import win "core:sys/windows"
 
 // Plain HTTP on loopback only. Tailscale Serve adds HTTPS and forwards to this port.
 PORT :: #config(PORT, 47810)
@@ -134,15 +133,15 @@ handle_request :: proc(sock: net.TCP_Socket, head: string) {
 	case "/api/layout":
 		send_layout(sock)
 	case "/api/heartbeat":
-		sync.atomic_store(&g_last_heartbeat, GetTickCount64())
-		win.PostMessageW(g_main, WM_SHOW_MARKERS, 0, 0)
+		sync.atomic_store(&g_last_heartbeat, now_ms())
+		post_show_markers()
 		sync.lock(&g_layout_lock)
 		version := g_layout_version
 		sync.unlock(&g_layout_lock)
 		reply_text(sock, 200, fmt.tprint(version))
 	case "/api/stop":
 		sync.atomic_store(&g_last_heartbeat, 0)
-		win.PostMessageW(g_main, WM_HIDE_MARKERS, 0, 0)
+		post_hide_markers()
 		reply_text(sock, 200, "ok")
 	case "/api/capture":
 		send_capture(sock, query)
@@ -236,14 +235,18 @@ send_capture :: proc(sock: net.TCP_Socket, query: string) {
 		reply_text(sock, 400, "region is off screen")
 		return
 	}
+	if reason := capture_blocked(); reason != "" {
+		reply_text(sock, 500, reason)
+		return
+	}
 	sync.lock(&g_capture_lock) // a full-screen capture is large; take one at a time
-	png, copied, ok := capture_png(mon.x + i32(x), mon.y + i32(y), i32(w), i32(h), sync.atomic_load(&g_copy_to_clipboard))
+	png, copied, ok := capture_png(mon, i32(x), i32(y), i32(w), i32(h), sync.atomic_load(&g_copy_to_clipboard))
 	sync.unlock(&g_capture_lock)
 	defer delete(png)
 	if !ok {
 		reply_text(sock, 500, "screen capture failed")
 		return
 	}
-	win.PostMessageW(g_main, WM_CAPTURED, 0, 0)
+	post_captured()
 	reply(sock, 200, "image/png", png[:], copied)
 }

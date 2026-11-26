@@ -23,15 +23,15 @@
 
   function status(text) { if (statusEl.textContent !== text) statusEl.textContent = text; }
   function flash(text) { status(text); flashUntil = Date.now() + 2500; }
-  function describe(e) { return e instanceof TypeError ? 'Cannot reach the PC.' : e.message; }
+  function describe(e) { return e instanceof TypeError ? 'Cannot reach the computer.' : e.message; }
 
   function api(method, path, extra) {
     var options = Object.assign({ method: method, headers: { Authorization: 'Bearer ' + token } }, extra);
     return fetch(path, options).then(function (r) {
       if (r.ok) return r;
       return r.text().then(function (t) {
-        if (r.status === 401) t = 'Not paired. Scan the QR code from the PC tray menu.';
-        if (r.status >= 502) t = 'CameraShots is not running on the PC.';
+        if (r.status === 401) t = 'Not paired. Scan the QR code from the CameraShots menu.';
+        if (r.status >= 502) t = 'CameraShots is not running on the computer.';
         throw new Error(t);
       });
     });
@@ -134,7 +134,7 @@
     $('shutter').disabled = !ready;
     finder.classList.toggle('ready', ready);
     if (Date.now() < flashUntil) return;
-    if (!token) status('Scan the QR code from the PC tray menu.');
+    if (!token) status('Scan the QR code from the CameraShots menu.');
     else if (cameraError || lastError) status(cameraError || lastError);
     else if (busy) status('Capturing…');
     else if (!aim) status('Point at your monitor');
@@ -152,7 +152,7 @@
     var a = aim;
     api('POST', '/api/capture?v=' + a.version + '&m=' + a.m + '&x=' + a.x + '&y=' + a.y + '&w=' + a.w + '&h=' + a.h)
       .then(function (r) {
-        $('copied').textContent = r.headers.get('X-Copied') ? 'Copied to PC clipboard' : '';
+        $('copied').textContent = r.headers.get('X-Copied') ? 'Copied to computer clipboard' : '';
         return r.blob();
       })
       .then(function (blob) {

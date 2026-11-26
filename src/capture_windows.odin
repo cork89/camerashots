@@ -6,8 +6,13 @@ import "core:mem"
 import stbi "vendor:stb/image"
 import win "core:sys/windows"
 
-// Captures a rectangle in virtual-desktop pixels. Returns PNG bytes.
-capture_png :: proc(x, y, w, h: i32, to_clipboard: bool) -> (png: [dynamic]byte, copied: bool, ok: bool) {
+// A reason captures cannot work right now, or "".
+capture_blocked :: proc() -> string {
+	return ""
+}
+
+// Captures a rectangle in monitor pixels. Returns PNG bytes.
+capture_png :: proc(mon: Monitor, x, y, w, h: i32, to_clipboard: bool) -> (png: [dynamic]byte, copied: bool, ok: bool) {
 	screen := win.GetDC(nil)
 	defer win.ReleaseDC(nil, screen)
 	dc := win.CreateCompatibleDC(screen)
@@ -28,7 +33,7 @@ capture_png :: proc(x, y, w, h: i32, to_clipboard: bool) -> (png: [dynamic]byte,
 	defer win.DeleteObject(win.HGDIOBJ(bmp))
 	old := win.SelectObject(dc, win.HGDIOBJ(bmp))
 	defer win.SelectObject(dc, old)
-	if !win.BitBlt(dc, 0, 0, w, h, screen, x, y, win.SRCCOPY | win.CAPTUREBLT) do return
+	if !win.BitBlt(dc, 0, 0, w, h, screen, mon.x + x, mon.y + y, win.SRCCOPY | win.CAPTUREBLT) do return
 
 	count := int(w) * int(h)
 	src := ([^][4]byte)(bits)[:count]
