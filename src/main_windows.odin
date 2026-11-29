@@ -94,6 +94,7 @@ main_proc :: proc "system" (hwnd: win.HWND, msg: win.UINT, wp: win.WPARAM, lp: w
 		if u32(lp) == win.WM_RBUTTONUP || u32(lp) == win.WM_LBUTTONUP do tray_menu()
 		return 0
 	case WM_SHOW_MARKERS:
+		apply_id_block()
 		show_overlays(true)
 		return 0
 	case WM_HIDE_MARKERS:
@@ -138,8 +139,8 @@ main :: proc() {
 	CreateMutexW(nil, false, win.L("CameraShotsSingleInstance"))
 	if win.GetLastError() == win.ERROR_ALREADY_EXISTS do fail("CameraShots is already running. Use its tray icon.")
 
-	arg := url_arg()
-	if !load_url(arg) do fail("Set your Tailscale address first:\n\ncamerashots.exe --url https://YOUR-PC.YOUR-TAILNET.ts.net")
+	args := parse_args()
+	if !args.ok || !load_urls(args) do fail("Set your Tailscale address first:\n\ncamerashots.exe --url https://YOUR-PC.YOUR-TAILNET.ts.net\n\nAdd --app https://YOUR-SERVER.YOUR-TAILNET.ts.net if phones open the page from another address.")
 	load_token()
 
 	wc := win.WNDCLASSW{lpfnWndProc = main_proc, hInstance = g_instance, lpszClassName = win.L("CameraShotsMain")}
@@ -165,7 +166,7 @@ main :: proc() {
 
 	start_server()
 
-	if PAIR_ON_SETUP && arg != "" do open_pairing_page()
+	if PAIR_ON_SETUP && (args.url != "" || args.app != "") do open_pairing_page()
 
 	msg: win.MSG
 	for win.GetMessageW(&msg, nil, 0, 0) > 0 {

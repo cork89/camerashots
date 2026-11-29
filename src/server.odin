@@ -27,9 +27,9 @@ ASSETS := [?]Asset {
 	{"/cv.js", "text/javascript; charset=utf-8", #load("../web/cv.js", string)},
 	{"/region.js", "text/javascript; charset=utf-8", #load("../web/region.js", string)},
 	{"/manifest.webmanifest", "application/manifest+json", #load("../web/manifest.webmanifest", string)},
-	{"/icon-180.png", "image/png", #load("../assets/icon-180.png", string)},
-	{"/icon-192.png", "image/png", #load("../assets/icon-192.png", string)},
-	{"/icon-512.png", "image/png", #load("../assets/icon-512.png", string)},
+	{"/icon-180.png", "image/png", #load("../web/icon-180.png", string)},
+	{"/icon-192.png", "image/png", #load("../web/icon-192.png", string)},
+	{"/icon-512.png", "image/png", #load("../web/icon-512.png", string)},
 	{"/favicon.ico", "image/x-icon", ICON},
 }
 
@@ -37,7 +37,12 @@ SECURITY_HEADERS ::
 	"Cache-Control: no-store\r\n" +
 	"X-Content-Type-Options: nosniff\r\n" +
 	"Referrer-Policy: no-referrer\r\n" +
-	"Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' blob:; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n"
+	"Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self' blob:; connect-src 'self' https:; manifest-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'\r\n"
+
+// The page may be served from another address (see --app) and call this computer
+// from there, so API replies allow that origin. Set per request; one request per thread.
+@(thread_local)
+tl_cors: string
 
 g_connections: int // atomic
 g_capture_lock: sync.Mutex
@@ -113,6 +118,12 @@ handle_request :: proc(sock: net.TCP_Socket, head: string) {
 		}
 	}
 
+	tl_cors = cors_headers(rest)
+	if method == "OPTIONS" && strings.has_prefix(path, "/api/") && tl_cors != "" {
+		reply_preflight(sock)
+		return
+	}
+
 	expected: string
 	switch path {
 	case "/api/layout":
@@ -133,6 +144,12 @@ handle_request :: proc(sock: net.TCP_Socket, head: string) {
 	case "/api/layout":
 		send_layout(sock)
 	case "/api/heartbeat":
+		// The phone assigns each computer a block of marker IDs.
+		start, ok_s := query_int(query, "start")
+		count, ok_c := query_int(query, "count")
+		if ok_s && ok_c && start >= 0 && count >= 1 && count <= len(MARKER_CODES) - start {
+			sync.atomic_store(&g_wanted_ids, id_block(start, count))
+		}
 		sync.atomic_store(&g_last_heartbeat, now_ms())
 		post_show_markers()
 		sync.lock(&g_layout_lock)
@@ -148,30 +165,49 @@ handle_request :: proc(sock: net.TCP_Socket, head: string) {
 	}
 }
 
-authorized :: proc(headers: string) -> bool {
-	PREFIX :: "Bearer "
+header :: proc(headers, name: string) -> (string, bool) {
 	rest := headers
 	for line in strings.split_iterator(&rest, "\r\n") {
 		colon := strings.index_byte(line, ':')
-		if colon < 0 || !strings.equal_fold(line[:colon], "authorization") do continue
-		value := strings.trim_space(line[colon + 1:])
-		if !strings.has_prefix(value, PREFIX) do return false
-		token := value[len(PREFIX):]
-		sync.lock(&g_token_lock)
-		defer sync.unlock(&g_token_lock)
-		return len(g_token) > 0 && crypto.compare_constant_time(transmute([]byte)token, transmute([]byte)g_token) == 1
+		if colon >= 0 && strings.equal_fold(line[:colon], name) do return strings.trim_space(line[colon + 1:]), true
 	}
-	return false
+	return "", false
+}
+
+// Only the --app address needs CORS; this computer's own address is same-origin.
+cors_headers :: proc(headers: string) -> string {
+	origin, ok := header(headers, "origin")
+	if !ok || origin == g_url || origin != g_app do return ""
+	return fmt.tprintf("Access-Control-Allow-Origin: %s\r\nAccess-Control-Expose-Headers: X-Copied\r\nVary: Origin\r\n", origin)
+}
+
+reply_preflight :: proc(sock: net.TCP_Socket) {
+	head := fmt.tprintf(
+		"HTTP/1.1 204 No Content\r\n%sAccess-Control-Allow-Methods: GET, POST\r\nAccess-Control-Allow-Headers: Authorization\r\nAccess-Control-Max-Age: 600\r\nConnection: close\r\n\r\n",
+		tl_cors,
+	)
+	net.send_tcp(sock, transmute([]byte)head)
+}
+
+authorized :: proc(headers: string) -> bool {
+	PREFIX :: "Bearer "
+	value, found := header(headers, "authorization")
+	if !found || !strings.has_prefix(value, PREFIX) do return false
+	token := value[len(PREFIX):]
+	sync.lock(&g_token_lock)
+	defer sync.unlock(&g_token_lock)
+	return len(g_token) > 0 && crypto.compare_constant_time(transmute([]byte)token, transmute([]byte)g_token) == 1
 }
 
 reply :: proc(sock: net.TCP_Socket, status: int, type: string, body: []byte, copied := false) {
 	head := fmt.tprintf(
-		"HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nConnection: close\r\n%s%s\r\n",
+		"HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nConnection: close\r\n%s%s%s\r\n",
 		status,
 		"OK" if status == 200 else "Error",
 		type,
 		len(body),
 		SECURITY_HEADERS,
+		tl_cors,
 		"X-Copied: 1\r\n" if copied else "",
 	)
 	if _, err := net.send_tcp(sock, transmute([]byte)head); err != nil do return

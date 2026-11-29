@@ -92,6 +92,7 @@ main :: proc() {
 		},
 		show = proc "c" () {
 			context = runtime.default_context()
+			apply_id_block()
 			set_visible(true)
 		},
 		hide = proc "c" () {
@@ -121,13 +122,13 @@ main :: proc() {
 		fail("Could not open the CameraShots data folder.")
 	}
 
-	arg := url_arg()
-	if !load_url(arg) do fail("Set your Tailscale address first:\n\nopen CameraShots.app --args --url https://YOUR-MAC.YOUR-TAILNET.ts.net")
+	args := parse_args()
+	if !args.ok || !load_urls(args) do fail("Set your Tailscale address first:\n\nopen CameraShots.app --args --url https://YOUR-MAC.YOUR-TAILNET.ts.net\n\nAdd --app https://YOUR-SERVER.YOUR-TAILNET.ts.net if phones open the page from another address.")
 	load_token()
 
 	rebuild_overlays()
 	start_server()
 	request_capture_access()
-	if PAIR_ON_SETUP && arg != "" do open_pairing_page()
+	if PAIR_ON_SETUP && (args.url != "" || args.app != "") do open_pairing_page()
 	run_app()
 }

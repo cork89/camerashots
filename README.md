@@ -48,6 +48,29 @@ The app runs a small web server on your computer. I use [Tailscale Serve](https:
 
 You can pair several phones by scanning the same code.
 
+### Several computers
+
+The phone page can pair with several computers at once. It shows the markers on all of them, and the screen you point at decides which computer takes the shot, so there's nothing to switch.
+
+To use one address for all of them, host the page on an always-on machine in your tailnet, such as a home server. It only needs this repository's `web/` folder:
+
+```sh
+tailscale serve --bg /path/to/camerashots/web
+```
+
+Then tell each computer where the page lives, along with its own address:
+
+```sh
+open CameraShots.app --args --url https://YOUR-MAC.YOUR-TAILNET.ts.net --app https://YOUR-SERVER.YOUR-TAILNET.ts.net
+.\camerashots.exe --url https://YOUR-PC.YOUR-TAILNET.ts.net --app https://YOUR-SERVER.YOUR-TAILNET.ts.net
+```
+
+Scan each computer's QR code once. Each code opens the server's page and adds that computer to the phone's list. Add the server's page to the Home Screen.
+
+Without `--app`, a computer serves the page itself, and other computers can still be added to that page's list by running them with `--app` set to that computer's address.
+
+The page can hold up to 8 computers. Each one gets its own block of marker IDs, so the more you pair, the fewer markers fit on each screen.
+
 ### Add to the Home Screen
 
 - **iPhone:** open the page in Safari, tap **Share**, then **Add to Home Screen**.
@@ -77,21 +100,22 @@ Click the tray or menu bar icon for:
 
 | Message | Fix |
 |---|---|
-| Not paired. Scan the QR code from the CameraShots menu. | Scan the current code. |
-| CameraShots is not running on the computer. | Start the app, then check that `tailscale serve status` points to port 47810. |
-| Cannot reach the computer. | Check that Tailscale is connected on both devices and the computer is awake. |
+| Scan the QR code from the CameraShots menu. | Nothing is paired yet. Scan a computer's code. |
+| Not paired with NAME. Scan its QR code from the CameraShots menu. | Scan that computer's current code. |
+| CameraShots is not running on NAME. | Start the app, then check that `tailscale serve status` points to port 47810. |
+| Cannot reach NAME. / Cannot reach any of your computers. | Check that Tailscale is connected on both devices and the computer is awake. If you use `--app`, check that the computer was started with the address the page is served from. |
 | Could not listen on 127.0.0.1:47810 | Another program is using the port. |
 | display layout changed, try again | Point at the monitor again. |
 | Allow Screen Recording on the Mac, then quit and reopen CameraShots. | Allow CameraShots in **System Settings > Privacy & Security > Screen & System Audio Recording**, then reopen the app. If it is already on, remove it from the list and add it again: rebuilding resets the permission. |
 | Camera unavailable | Allow camera access for the site in your phone's browser. |
 
-To change the address, quit the app and run it again with `--url`.
+To change an address, quit the app and run it again with `--url` or `--app`. To serve the page from the computer again, pass `--app` with the same address as `--url`.
 
 To stop sharing the app, run `tailscale serve --https=443 off`.
 
 ## Development
 
-Files in `web/` are embedded when you build, so rebuild and restart after changing them.
+Files in `web/` are embedded when you build, so rebuild and restart after changing them. A server hosting the page with `tailscale serve` uses the files in `web/` as they are, so copy changes there too.
 
 To test in a browser on the computer, quit the app and run it with `--url http://127.0.0.1:47810`. This replaces the saved address.
 

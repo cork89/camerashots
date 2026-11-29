@@ -10,5 +10,5 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 clang -c -O2 -fobjc-arc -Wall -mmacosx-version-min=14.0 src/macos.m -o build/macos.o
 odin build src -out:"$app/Contents/MacOS/camerashots" -o:speed -vet -vet-cast -minimum-os-version:14.0 "$@"
 cp assets/Info.plist "$app/Contents/Info.plist"
-sips -s format icns assets/icon-512.png --out "$app/Contents/Resources/icon.icns" >/dev/null
+sips -s format icns web/icon-512.png --out "$app/Contents/Resources/icon.icns" >/dev/null
 codesign --force --sign "${CODESIGN_IDENTITY:--}" "$app"

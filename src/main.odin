@@ -18,6 +18,7 @@ g_token: string // written on the UI thread; guarded by g_token_lock
 g_token_lock: sync.Mutex
 g_dir: string
 g_url: string // e.g. https://my-pc.my-tailnet.ts.net
+g_app: string // where phones open the page; g_url unless --app was given
 
 // Monotonic.
 now_ms :: proc() -> i64 {
@@ -32,34 +33,72 @@ data_path :: proc(name: string) -> string {
 	return fmt.tprintf(DATA_PATH, g_dir, name)
 }
 
-url_arg :: proc() -> string {
-	if len(os.args) == 3 && os.args[1] == "--url" do return os.args[2]
-	return ""
+Args :: struct {
+	url, app: string,
+	ok:       bool, // false if an argument wasn't recognised
 }
 
-// Saves or loads the HTTPS address phones use. Returns false if it isn't a usable URL.
-load_url :: proc(arg: string) -> bool {
-	path := data_path("url")
-	url := arg
-	if url == "" {
-		data, err := os.read_entire_file(path, context.allocator)
-		if err != nil do return false
-		url = string(data)
+// [--url https://this-computer...] [--app https://where-phones-open-the-page...]
+parse_args :: proc() -> (a: Args) {
+	a.ok = true
+	args := os.args[1:]
+	// macOS may add -psn_... when the app is opened from Finder.
+	for len(args) > 0 && strings.has_prefix(args[0], "-psn_") do args = args[1:]
+	for len(args) >= 2 {
+		switch args[0] {
+		case "--url":
+			a.url = args[1]
+		case "--app":
+			a.app = args[1]
+		case:
+			a.ok = false
+		}
+		args = args[2:]
 	}
-	url = strings.trim_right(strings.trim_space(url), "/")
-	local := strings.has_prefix(url, "http://127.0.0.1:") // testing in a browser on this PC
-	if !local && !strings.has_prefix(url, "https://") do return false
+	if len(args) > 0 do a.ok = false
+	return
+}
+
+// Trims a URL to its origin form, or returns "" if it isn't usable.
+clean_url :: proc(raw: string) -> string {
+	url := strings.trim_right(strings.trim_space(raw), "/")
+	local := strings.has_prefix(url, "http://127.0.0.1:") // testing in a browser on this computer
+	if !local && !strings.has_prefix(url, "https://") do return ""
 	host := url[strings.index(url, "://") + 3:]
-	if host == "" do return false
+	if host == "" do return ""
 	for c in host {
 		switch c {
 		case 'a' ..= 'z', 'A' ..= 'Z', '0' ..= '9', '.', '-', ':':
 		case:
-			return false
+			return ""
 		}
 	}
-	g_url = strings.clone(url)
-	if arg != "" && os.write_entire_file(path, g_url) != nil do fail("Could not save the address.")
+	return url
+}
+
+// Saves an address given as an argument, or loads the saved one.
+load_saved :: proc(name, arg: string) -> (string, bool) {
+	path := data_path(name)
+	value := arg
+	if value == "" {
+		data, err := os.read_entire_file(path, context.allocator)
+		if err != nil do return "", false
+		value = string(data)
+	}
+	url := clean_url(value)
+	if url == "" do return "", false
+	url = strings.clone(url)
+	if arg != "" && os.write_entire_file(path, url) != nil do fail("Could not save the address.")
+	return url, true
+}
+
+// Loads the HTTPS address of this computer and of the page. Returns false if the
+// computer's address is missing or isn't a usable URL.
+load_urls :: proc(a: Args) -> bool {
+	ok: bool
+	if g_url, ok = load_saved("url", a.url); !ok do return false
+	if a.app != "" && clean_url(a.app) == "" do return false
+	if g_app, ok = load_saved("app", a.app); !ok do g_app = g_url
 	return true
 }
 
@@ -96,6 +135,7 @@ open_pairing_page :: proc() {
 	page, _ = strings.replace_all(page, "__ICON__", icon, context.temp_allocator)
 	page, _ = strings.replace_all(page, "__TOKEN__", g_token, context.temp_allocator)
 	page, _ = strings.replace_all(page, "__URL__", g_url, context.temp_allocator)
+	page, _ = strings.replace_all(page, "__APP__", g_app, context.temp_allocator)
 	path := data_path("pair.html")
 	if os.write_entire_file(path, page) != nil {
 		alert("Could not write the pairing page.")
